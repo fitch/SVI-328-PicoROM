@@ -44,37 +44,33 @@ void log_message(const char *format, ...) {
 }
 
 void flush_log_buffer(struct tcp_pcb *pcb) {
-    char send_buffer[LOG_BUFFER_SIZE];
-    size_t send_length;
-
-    // FIXME: This might not be that thread-safe
-    memcpy(send_buffer, log_buffer, log_index);
-    send_length = log_index;
-    log_index = 0;
-    memset(log_buffer, 0, LOG_BUFFER_SIZE);
-
-    size_t sent = 0;
-    size_t remaining = send_length;
-
-    while (remaining > 0) {
-        uint16_t snd_buf = tcp_sndbuf(pcb);
-        size_t chunk_size = remaining < snd_buf ? remaining : snd_buf;
-
-        if (chunk_size == 0) {
-            tcp_output(pcb);
-            sleep_ms(10);
-            continue;
-        }
-
-        err_t write_err = tcp_write(pcb, send_buffer + sent, chunk_size, TCP_WRITE_FLAG_COPY);
-        if (write_err != ERR_OK) {
-            log_message("tcp_write failed: %d", write_err);
-            break;
-        }
-
-        sent += chunk_size;
-        remaining -= chunk_size;
+    if (!pcb || log_index == 0) {
+        return;
     }
 
+    // Non-blocking: send only what fits in the current TCP send buffer and keep
+    // any remainder for the next flush. This must never sleep/spin, because it
+    // runs inside the lwIP callback context and blocking there stalls the whole
+    // stack (and can deadlock TCP when the peer's window is full).
+    // FIXME: log_buffer is still shared with log_message() without locking.
+    uint16_t snd_buf = tcp_sndbuf(pcb);
+    size_t to_send = log_index < snd_buf ? log_index : snd_buf;
+    if (to_send == 0) {
+        return;
+    }
+
+    err_t write_err = tcp_write(pcb, log_buffer, to_send, TCP_WRITE_FLAG_COPY);
+    if (write_err != ERR_OK) {
+        log_message("tcp_write failed: %d", write_err);
+        return;
+    }
     tcp_output(pcb);
+
+    // Shift any unsent remainder to the front for the next flush.
+    size_t remaining = log_index - to_send;
+    if (remaining > 0) {
+        memmove(log_buffer, log_buffer + to_send, remaining);
+    }
+    log_index = remaining;
+    memset(log_buffer + log_index, 0, LOG_BUFFER_SIZE - log_index);
 }

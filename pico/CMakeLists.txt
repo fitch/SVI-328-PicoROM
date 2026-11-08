@@ -10,9 +10,9 @@ if(WIN32)
 else()
     set(USERHOME $ENV{HOME})
 endif()
-set(sdkVersion 2.1.1)
+set(sdkVersion 2.2.0)
 set(toolchainVersion 14_2_Rel1)
-set(picotoolVersion 2.1.1)
+set(picotoolVersion 2.2.0-a4)
 set(picoVscode ${USERHOME}/.pico-sdk/cmake/pico-vscode.cmake)
 if (EXISTS ${picoVscode})
     include(${picoVscode})
@@ -20,7 +20,7 @@ endif()
 # ====================================================================================
 set(PICO_BOARD pico2_w CACHE STRING "Board type")
 
-include(config/pico_sdk_import.cmake)
+include(pico_sdk_import.cmake)
 
 project(svi-328-picorom C CXX ASM)
 
@@ -36,6 +36,19 @@ add_executable(svi-328-picorom
 target_include_directories(svi-328-picorom PRIVATE
     ${CMAKE_CURRENT_LIST_DIR}
     ${CMAKE_CURRENT_LIST_DIR}/c # lwipopts.h
+    )
+
+target_compile_definitions(svi-328-picorom PRIVATE
+    CYW43_PIO_CLOCK_DIV_DYNAMIC=1 # Allow setting the CYW43 PIO clock divisor at runtime (overclock stability)
+    )
+
+# Boot stage 2 (flash XIP/QSPI setup) timing margin for the 250 MHz overclock.
+# RXDELAY default is 1; bumping it adds read-sample margin so XIP fetches stay
+# reliable when clk_sys is overclocked. CLKDIV default on RP2350 is already 4
+# (250 MHz / 4 = 62.5 MHz flash SPI) and is restated here for clarity.
+target_compile_definitions(bs2_default PRIVATE
+    PICO_FLASH_SPI_RXDELAY=4
+    PICO_FLASH_SPI_CLKDIV=4
     )
 
 target_link_libraries(svi-328-picorom

@@ -1,6 +1,6 @@
 ;******************************************************************************
 ; Spectravideo SVI-328 MegaROM
-; (c) 2025 Markus Rautopuro
+; (c) 2026 Markus Rautopuro
 ; 
 ; Use z88dk to compile, type 'make', see 'makefile' for details.
 ;
@@ -15,7 +15,7 @@ SVI_ROM_PRLOGO_LINE     equ 0x4835
 SVI_ROM_PRLOGO_WAIT     equ 0x47ce
 SVI_ROM_CLS             equ 0x3778
 
-SVI_RAM_CURSOR_STATUS	equ 0xfa05
+SVI_RAM_CURSOR_STATUS   equ 0xfa05
 SVI_RAM_CSRX            equ 0xfa04
 SVI_RAM_CSRY            equ 0xfa03
 SVI_RAM_CSR             equ 0xfa03

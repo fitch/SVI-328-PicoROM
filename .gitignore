@@ -1,0 +1,9 @@
+.vscode
+pico/build
+rom/build
+rom/release
+pcb/SVI-328-PicoROM-backups
+pcb/fp-info-cache
+pcb/gerber.zip
+wifi-credentials.config
+release/wifi-credentials.bin

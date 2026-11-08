@@ -1,6 +1,6 @@
 ;******************************************************************************
 ; Spectravideo SVI-328 PicoROM
-; (c) 2025 Markus Rautopuro
+; (c) 2026 Markus Rautopuro
 ; 
 ; Use z88dk to compile, type 'make', see 'makefile' for details.
 ;
@@ -92,7 +92,7 @@ ShowSplash:
     ret
 
 MessageROM:
-    db "SVI-328 PicoROM 1.0", 0
+    db "SVI-328 PicoROM 1.1", 0
 
 MessageCopyright:
-    db "(c) 2025 MAG-4", 0
+    db "(c) 2026 MAG-4", 0

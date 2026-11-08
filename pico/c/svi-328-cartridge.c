@@ -57,8 +57,15 @@ void __no_inline_not_in_flash_func(core1_entry)() {
     uint32_t addr;
     uint32_t pins;
     uint16_t command_sequence[4] = {0, 0, 0, 0};
+    bool booted = false; // Set once the Z80 fetches the game's entry point (0x0000)
 
-    while (pico_state != PICO_STATE_ROM_READY) { // We will first server the PicoROM launcher (see rom folder in the repository)
+    // We first serve the PicoROM launcher (see the rom folder in the repository).
+    // Once the ROM is uploaded (PICO_STATE_ROM_READY) we keep reporting the state
+    // at 0x7fff so the launcher reliably observes ROM_READY, and only switch over to
+    // serving the uploaded game ROM once the launcher jumps to the entry point. This
+    // avoids a race where 0x7fff would otherwise stop reporting the state the instant
+    // the upload completed, before the launcher had a chance to read it.
+    while (!booted) {
         while (gpio_get(CCS1_PIN) & gpio_get(CCS2_PIN)) { // Wait until CCS1 or CCS2 is low
             tight_loop_contents();
         }
@@ -66,14 +73,23 @@ void __no_inline_not_in_flash_func(core1_entry)() {
         pins = gpio_get_all() & ALL_GPIO_MASK;
         addr = pins & ADDRESS_PIN_MASK | ((pins & CCS1_GPIO_MASK) ? 1UL << 14 : 0); // Use CCS1 as A14
 
-        command_sequence[0] = command_sequence[1];
-        command_sequence[1] = command_sequence[2];
-        command_sequence[2] = command_sequence[3];
-        command_sequence[3] = addr;
-
         bool command_issued = false;
+        // Z80 DRAM-refresh cycles put the refresh address (I:R) on the bus with MREQ asserted;
+        // with I=0 they land at 0x0000-0x00FF, the hardware asserts CCS, and core1 sees them as
+        // reads. Interleaved between the real accesses they corrupt the toggle/command detection
+        // and the recorded write data. Every genuine protocol access is at 0x7Dxx-0x7Fxx, so
+        // ignore anything below 0x7000.
+        bool is_protocol = (addr >= 0x7000);
 
-        if (command_sequence[0] == TOGGLE_SEQ_1 &&
+        if (is_protocol) {
+            command_sequence[0] = command_sequence[1];
+            command_sequence[1] = command_sequence[2];
+            command_sequence[2] = command_sequence[3];
+            command_sequence[3] = addr;
+        }
+
+        if (is_protocol &&
+            command_sequence[0] == TOGGLE_SEQ_1 &&
             command_sequence[1] == TOGGLE_SEQ_2 &&
             command_sequence[2] == TOGGLE_SEQ_3) {  // ROM issued a write command
 
@@ -116,7 +132,7 @@ void __no_inline_not_in_flash_func(core1_entry)() {
         unsigned char value;
         if (command_issued) { // ROM has issued a write command
             value = PICO_STATUS_OK;
-        } else if (write_mode != WRITE_MODE_TERMINATE) { // ROM is writing data
+        } else if (is_protocol && write_mode != WRITE_MODE_TERMINATE) { // ROM is writing data
             value = (unsigned char)(addr & 0xff);
             if (write_index < MAX_WRITE_RECORD) {
                 write_record[write_index++] = value;
@@ -125,7 +141,12 @@ void __no_inline_not_in_flash_func(core1_entry)() {
             }
         } else if (addr == 0x7fff) { // Special address to read the state of Pico
             value = pico_state;
-        } else { // Normal ROM data access
+        } else if (pico_state == PICO_STATE_ROM_READY) { // ROM uploaded: serve the game ROM and watch for the boot fetch
+            if (addr == 0x0000) {
+                booted = true; // Launcher has jumped to the entry point; this read already returns the game's first byte
+            }
+            value = uploaded_ROM[addr];
+        } else { // Normal launcher ROM data access
             value = ROM[addr];
         }
         gpio_set_dir_out_masked(DATA_PIN_MASK);

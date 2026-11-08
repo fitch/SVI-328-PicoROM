@@ -1,6 +1,6 @@
 ;******************************************************************************
 ; Spectravideo SVI-328 MegaROM
-; (c) 2025 Markus Rautopuro
+; (c) 2026 Markus Rautopuro
 ; 
 ; Use z88dk to compile, type 'make', see 'makefile' for details.
 ;

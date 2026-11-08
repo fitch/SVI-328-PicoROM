@@ -12,6 +12,9 @@
 #include "pico/multicore.h"
 #include "hardware/clocks.h"
 #include "hardware/flash.h"
+#include "hardware/vreg.h"
+#include "pico/cyw43_arch.h"
+#include "pico/cyw43_driver.h" // cyw43_set_pio_clkdiv_int_frac8()
 #include "wifi.h"
 
 #include "svi-328-cartridge.h"
@@ -29,18 +32,14 @@ void error(int numblink) {
     }
 }
 
-#define WIFI_CONFIG_SIZE 68
-#define WIFI_CONFIG_OFFSET 0x3FFFBC
-#define WIFI_MAGIC_1 0xDEAD
-#define WIFI_MAGIC_2 0xBEEF
+#define WIFI_CONFIG_SIZE 4096        // Full flash sector (FLASH_SECTOR_SIZE) — dedicated to credentials
+#define WIFI_CONFIG_OFFSET 0x3FC000  // Sector-aligned; matches PicoExpander's persisted-config location
+#define WIFI_MAGIC 0xDEADBEEF        // Single 32-bit header magic
 
 extern const uint8_t __wifi_config[WIFI_CONFIG_SIZE];
 
 int fetch_wifi_credentials(void) {
-    uint16_t magic1 = (__wifi_config[0] << 8) | __wifi_config[1];
-    uint16_t magic2 = (__wifi_config[2] << 8) | __wifi_config[3];
-
-    if (magic1 != WIFI_MAGIC_1 || magic2 != WIFI_MAGIC_2) {
+    if (*(const uint32_t *)__wifi_config != WIFI_MAGIC) {
         log_message("No stored WiFi credentials found");
         return PICO_ERROR_GENERIC;
     }
@@ -58,25 +57,16 @@ int fetch_wifi_credentials(void) {
 }
 
 int store_wifi_credentials(const char *ssid, const char *password) {
-    uint8_t buffer[WIFI_CONFIG_SIZE] = {0};
-    buffer[0] = (WIFI_MAGIC_1 >> 8) & 0xFF;
-    buffer[1] = WIFI_MAGIC_1 & 0xFF;
-    buffer[2] = (WIFI_MAGIC_2 >> 8) & 0xFF;
-    buffer[3] = WIFI_MAGIC_2 & 0xFF;
-
-    strncpy((char *)&buffer[4], ssid, SSID_MAX_LENGTH);
-    strncpy((char *)&buffer[4 + SSID_MAX_LENGTH], password, PASSWORD_MAX_LENGTH);
-
-    uint32_t flash_target_offset = (XIP_BASE + WIFI_CONFIG_OFFSET);
-    uint32_t aligned_sector_offset = flash_target_offset & ~(FLASH_SECTOR_SIZE - 1);
-
-    uint8_t sector_buf[FLASH_SECTOR_SIZE];
-    memcpy(sector_buf, (const void *)aligned_sector_offset, FLASH_SECTOR_SIZE);
-    memcpy(&sector_buf[flash_target_offset - aligned_sector_offset], buffer, sizeof(buffer));
+    // The config region is a dedicated, sector-aligned full sector, so we write
+    // the whole sector directly — no read-modify-write of neighbouring data needed.
+    uint8_t sector_buf[WIFI_CONFIG_SIZE] = {0};
+    *(uint32_t *)sector_buf = WIFI_MAGIC;
+    strncpy((char *)&sector_buf[4], ssid, SSID_MAX_LENGTH);
+    strncpy((char *)&sector_buf[4 + SSID_MAX_LENGTH], password, PASSWORD_MAX_LENGTH);
 
     uint32_t ints = save_and_disable_interrupts();
-    flash_range_erase(aligned_sector_offset - XIP_BASE, FLASH_SECTOR_SIZE);
-    flash_range_program(aligned_sector_offset - XIP_BASE, sector_buf, FLASH_SECTOR_SIZE);
+    flash_range_erase(WIFI_CONFIG_OFFSET, WIFI_CONFIG_SIZE);
+    flash_range_program(WIFI_CONFIG_OFFSET, sector_buf, WIFI_CONFIG_SIZE);
     restore_interrupts(ints);
 
     log_message("WiFi credentials stored to flash.");
@@ -84,13 +74,11 @@ int store_wifi_credentials(const char *ssid, const char *password) {
 }
 
 int erase_wifi_credentials(void) {
-    uint8_t buffer[WIFI_CONFIG_SIZE] = {0};
-    uint32_t flash_target_offset = (XIP_BASE + WIFI_CONFIG_OFFSET);
-    uint32_t aligned_sector_offset = flash_target_offset & ~(FLASH_SECTOR_SIZE - 1);
+    uint8_t sector_buf[WIFI_CONFIG_SIZE] = {0};
 
     uint32_t ints = save_and_disable_interrupts();
-    flash_range_erase(aligned_sector_offset - XIP_BASE, FLASH_SECTOR_SIZE);
-    flash_range_program(aligned_sector_offset - XIP_BASE, buffer, FLASH_SECTOR_SIZE);
+    flash_range_erase(WIFI_CONFIG_OFFSET, WIFI_CONFIG_SIZE);
+    flash_range_program(WIFI_CONFIG_OFFSET, sector_buf, WIFI_CONFIG_SIZE);
     restore_interrupts(ints);
 
     log_message("WiFi credentials erased from flash.");
@@ -101,7 +89,9 @@ int main() {
     boot_time_us = to_us_since_boot(get_absolute_time());
     log_message("Booting...");
 
-    set_sys_clock_khz(250000, true); // Overclocks Pico to handle ROM emulation properly
+    vreg_set_voltage(VREG_VOLTAGE_1_20);             // Headroom for the 250 MHz overclock
+    set_sys_clock_khz(250000, true);                 // Overclocks Pico to handle ROM emulation properly
+    cyw43_set_pio_clkdiv_int_frac8(4, 0);            // Keep CYW43 SPI in spec at 250 MHz (default divisor is 2)
 
     gpio_init_mask(ALL_GPIO_MASK);
     gpio_set_dir_in_masked(ALL_GPIO_MASK);
@@ -116,7 +106,7 @@ int main() {
 
     stdio_usb_init();
 
-    log_message("SVI-328 PicoROM version 1.0");
+    log_message("SVI-328 PicoROM version 1.1");
 
     if (fetch_wifi_credentials() != PICO_OK) {
         pico_state = PICO_STATE_WAITING_CREDENTIALS;
@@ -146,6 +136,11 @@ int main() {
 
     pico_state = PICO_STATE_WIFI_CONNECTED;
     log_message("WiFi connected to access point.");
+
+    if (cyw43_wifi_pm(&cyw43_state, CYW43_NONE_PM) == 0) {
+        log_message("WiFi power-save disabled (PM=NONE).");
+    }
+
     wait_for_ip();
     tcp_server_setup();
 

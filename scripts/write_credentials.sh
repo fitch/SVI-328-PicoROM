@@ -2,7 +2,7 @@
 
 HEADER_FILE="wifi-credentials.config"
 OUTPUT_BIN="release/wifi-credentials.bin"
-FLASH_OFFSET="0x103FFFBC"
+FLASH_OFFSET="0x103FC000"
 
 if [ "$1" = "--clear" ]; then
     echo "Clearing WiFi credentials in flash memory..."
@@ -32,8 +32,9 @@ fi
 echo "SSID: [$ssid]"
 echo "Password: [$password]"
 
-# Write magic numbers
-printf '\xDE\xAD\xBE\xEF' > "$OUTPUT_BIN"
+# Write the 32-bit magic 0xDEADBEEF in little-endian byte order, to match the
+# firmware's single uint32 read (*(uint32_t *)__wifi_config == 0xDEADBEEF).
+printf '\xEF\xBE\xAD\xDE' > "$OUTPUT_BIN"
 
 # Write SSID with explicit zero-padding
 printf '%s' "$ssid" | head -c 32 >> "$OUTPUT_BIN"

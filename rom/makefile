@@ -1,25 +1,25 @@
 ##############################################################################
 # Spectravideo SVI-328 PicoROM
-# (c) 2025 Markus Rautopuro
+# (c) 2026 Markus Rautopuro
 # 
 
 ifeq (, $(shell which z88dk-z80asm))
-	$(error "No z88dk-z80asm in PATH, z88dk (https://github.com/z88dk/z88dk) is required to compile")
+    $(error "No z88dk-z80asm in PATH, z88dk (https://github.com/z88dk/z88dk) is required to compile")
 endif
 ifeq (, $(shell which /Applications/openMSX.app/Contents/MacOS/openmsx))
-	$(error "openMSX not found from default location /Applications/openMSX.app, please install https://openmsx.org")
+    $(error "openMSX not found from default location /Applications/openMSX.app, please install https://openmsx.org")
 endif
 ifeq (, $(shell which node))
-	$(error "No node in PATH, Node.js (https://nodejs.org/en) version $(shell cat .nvmrc) is required to compile. You can use 'nvm install' (https://github.com/nvm-sh/nvm) to install the correct version")
+    $(error "No node in PATH, Node.js (https://nodejs.org/en) version $(shell cat .nvmrc) is required to compile. You can use 'nvm install' (https://github.com/nvm-sh/nvm) to install the correct version")
 endif
 ifneq ($(shell node --version), v$(shell cat .nvmrc))
-	$(error "Node.js found in path, but it's the wrong version ($(shell node --version)), version $(shell cat .nvmrc) is required to compile. Maybe run 'nvm use'?")
+    $(error "Node.js found in path, but it's the wrong version ($(shell node --version)), version $(shell cat .nvmrc) is required to compile. Maybe run 'nvm use'?")
 endif
 ifeq (, $(shell which zx0))
-	$(error "No zx0 in PATH, please install it https://github.com/einar-saukas/ZX0.")
+    $(error "No zx0 in PATH, please install it https://github.com/einar-saukas/ZX0.")
 endif
 ifeq (, $(shell which m4))
-	$(error "No m4 in PATH, please install it https://www.gnu.org/software/m4")
+    $(error "No m4 in PATH, please install it https://www.gnu.org/software/m4")
 endif
 
 main:

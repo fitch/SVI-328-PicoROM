@@ -45,15 +45,31 @@ int wifi_connect(char *ssid, char *password) {
 void tcp_error_callback(void *arg, err_t err) {
     log_message("Client disconnected or connection error occurred, error: %d", err);
     client_connected = false;
+    // lwIP has already freed the pcb before invoking tcp_err — drop our
+    // dangling reference so nothing tries to use it afterwards.
+    server_pcb = NULL;
 }
 
 err_t tcp_recv_callback(void *arg, struct tcp_pcb *tpcb, struct pbuf *p, err_t err) {
     if (!p) {
         log_message("Client disconnected");
-        tcp_close(tpcb);
         client_connected = false;
         receiving_rom = false;
         rom_offset = 0;
+        if (tpcb == server_pcb) {
+            server_pcb = NULL;
+        }
+
+        // Detach callbacks so a late RST can't fire tcp_err again on this pcb,
+        // then complete the close from our side. Otherwise the pcb lingers in
+        // CLOSE_WAIT and lwIP eventually RSTs it, corrupting the next client.
+        tcp_arg(tpcb, NULL);
+        tcp_recv(tpcb, NULL);
+        tcp_err(tpcb, NULL);
+        if (tcp_close(tpcb) != ERR_OK) {
+            tcp_abort(tpcb);
+            return ERR_ABRT;
+        }
         return ERR_OK;
     }
 

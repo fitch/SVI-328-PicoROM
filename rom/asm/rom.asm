@@ -1,6 +1,6 @@
 ;******************************************************************************
 ; Spectravideo SVI-328 PicoROM
-; (c) 2025 Markus Rautopuro
+; (c) 2026 Markus Rautopuro
 ; 
 ; Use z88dk to compile, type 'make', see 'makefile' for details.
 ;
@@ -97,6 +97,12 @@ ShowWifiSelector:
 
     jp WaitForPicoState
 
+.receiving_rom:
+    call PSG_show_BIOS_ROM
+    PrintBIOS MessageReceivingROM
+
+    jp WaitForPicoState
+
 .rom_ready:
     call PSG_show_BIOS_ROM
     PrintBIOS MessageROMReady
@@ -135,6 +141,8 @@ WaitForPicoState:
     jr z, wifi_error
     cp PR_STATE_CLIENT_CONNECTED
     jr z, client_connected
+    cp PR_STATE_RECEIVING_ROM
+    jr z, receiving_rom
     cp PR_STATE_ROM_READY
     jr z, rom_ready
     jr state_loop
@@ -167,6 +175,10 @@ MessageSuccess:
 
 MessageClientConnected:
     db "Client connected, waiting for a ROM...", 13, 10
+    db 0
+
+MessageReceivingROM:
+    db "Receiving ROM...", 13, 10
     db 0
 
 MessageROMReady:
@@ -276,7 +288,7 @@ InputString:
 ; Function to print a zero-terminated string using SVI_ROM_CHPUT
 
 PrintString:
-    ld a, (hl)			
+    ld a, (hl)
     or a
     ret z
     inc hl
